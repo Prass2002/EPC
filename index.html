@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Zetwerk Engineering Document Control Portal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#14213d;--mute:#5b6781;--line:#dde3ee;--pri:#1d4ed8;--navy:#0b1f4d;--ok:#15803d;--warn:#b45309;--info:#1d4ed8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1424;--card:#16203a;--ink:#e8edf8;--mute:#94a3c4;--line:#2a3658;--pri:#6b9bff;--navy:#091433;--ok:#4ade80;--warn:#fbbf24;--info:#6b9bff;color-scheme:dark}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{background:var(--navy);color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header b{font-size:17px;letter-spacing:.3px}header .sp{flex:1}
+select,input,textarea,button{font:inherit;color:inherit}
+button{background:var(--pri);color:#fff;border:0;border-radius:6px;padding:7px 13px;cursor:pointer}
+button.g{background:transparent;color:var(--pri);border:1px solid var(--line)}header button.g{color:#fff;border-color:#ffffff55}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,tr:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+header select{width:auto;color:#14213d}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}.k b{font-size:24px;display:block}.k span{color:var(--mute);font-size:13px}
+.bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.bar input,.bar select{width:auto;flex:1;min-width:140px}
+.sc{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mute);font-weight:600;font-size:13px}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--bg)}
+.pill{padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;background:#1d4ed822;color:var(--info)}.pill.ok{background:#15803d22;color:var(--ok)}.pill.w{background:#b4530922;color:var(--warn)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.panel h3{margin:0 0 8px;font-size:16px}.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.meta div span{display:block;color:var(--mute);font-size:12px}
+.ev{border-left:3px solid var(--line);padding:2px 0 8px 10px;margin-left:4px}.ev small{color:var(--mute)}.ev.int{border-color:var(--warn)}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:min(440px,92vw)}dialog::backdrop{background:#0008}
+label{display:block;margin:8px 0 3px;font-size:13px;color:var(--mute)}.err{color:#dc2626;font-size:13px;min-height:18px}
+#toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:9}
+.login{max-width:380px;margin:8vh auto}.login .u{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.login .u button{padding:5px 10px;font-size:13px}
+.tabs{display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap}.tabs button{background:transparent;color:var(--ink);border:1px solid var(--line)}.tabs button.on{background:var(--pri);color:#fff}
+</style></head><body>
+<div id="app"></div><div id="toast" role="status"></div><dialog id="dlg"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL="PASTE_SUPABASE_URL",SB_KEY="PASTE_SUPABASE_ANON_KEY";
+const LBL={route:"Accept and route",admin_return:"Administrative return",review:"Submit review result",resubmit:"Resubmit",issue:"Issue to client",close:"Close out",hold:"Put on hold",cancel:"Cancel",resume:"Resume"};
+const CODES={1:"Approved",2:"Approved with comments",3:"Not approved, revise and resubmit",4:"For information only",5:"Cancelled / superseded"};
+const F={rem:'<label>Remarks (required)</label><textarea name="rem" rows="3"></textarea>',reason:'<label>Reason (required)</label><textarea name="rem" rows="3"></textarea>',file:'<label>File (required)</label><input type="file" name="file">'};
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let trn=[],cm=[],adm=null,sb,me=null,proj=null,sel=null,cur=null,tab="reg",docs=[],audit=[],q="",fs="",msg="";
+const INT=()=>["AD","DC","EM","EN","PM"].includes(me.role);
+const pill=s=>`<span class="pill ${/^(Approved|Closed|APPROVED|CLOSED)$/.test(s)?"ok":/RETURNED|Returned|HOLD|CANCEL|Cancelled/.test(s)?"w":""}">${esc(String(s).replace(/_/g," "))}</span>`;
+async function rpc(fn,a){const{data,error}=await sb.rpc(fn,a);if(error)throw new Error(error.message);return data}
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2600)}
+async function boot(){if(SB_URL.startsWith("PASTE")){$("#app").innerHTML='<div class="login panel"><h2>Setup needed</h2><p>Open index.html and paste your Supabase project URL and anon key at the top of the script.</p></div>';return}
+ sb=supabase.createClient(SB_URL,SB_KEY);const{data}=await sb.auth.getSession();if(data.session)await enter();else render()}
+async function enter(){try{me=await rpc("me");proj=proj||me.projects[0]?.code;await refresh()}catch(e){await sb.auth.signOut();me=null;msg="Your account is not set up yet. Ask the administrator.";render()}}
+async function refresh(){try{if(proj){docs=await rpc("list_docs",{p:proj});if(sel){cur=await rpc("get_doc",{doc_id:sel});cm=await rpc("list_comments",{did:sel})}if(tab==="aud")audit=await rpc("list_audit",{p:proj});if(tab==="trn")trn=await rpc("list_transmittals",{pj:proj})}if(tab==="adm")adm=await rpc("admin_overview")}catch(e){toast(e.message)}render()}
+async function upl(file){if(file.size>52428800)throw new Error("File is larger than 50 MB.");const path=proj+"/"+crypto.randomUUID()+"__"+file.name.replace(/[^\w.\- ]/g,"_");const{error}=await sb.storage.from("docs").upload(path,file,{upsert:false});if(error)throw new Error("Upload failed: "+error.message);return path}
+function ask(title,html,fn){const d=$("#dlg");d.innerHTML=`<h3>${title}</h3>${html}<div class="err" id="er"></div><div class="row"><button id="go">Confirm</button><button class="g" id="cx">Close</button></div>`;d.showModal();
+ $("#cx").onclick=()=>d.close();$("#go").onclick=async()=>{const v={};d.querySelectorAll("[name]").forEach(i=>v[i.name]=i.type==="file"?(i.files[0]||null):i.type==="checkbox"?i.checked:i.value.trim());
+  try{await fn(v);d.close();await refresh()}catch(e){$("#er").textContent=e.message}}}
+async function act(a){const rvs=a==="route"?await rpc("list_reviewers",{pj:proj}):[];const codes=`<label>Code</label><select name="code">${Object.entries(CODES).map(([k,v])=>`<option value="${k}">${k} - ${v}</option>`).join("")}</select>`;
+ const h={route:`<label>Reviewer</label><select name="rv">${rvs.map(x=>`<option>${esc(x)}</option>`).join("")}</select><label>Review due date</label><input type="date" name="due">`,admin_return:F.reason,hold:F.reason,cancel:F.reason,review:codes+F.file+F.rem,resubmit:F.file+F.rem}[a]||"<p>Confirm this action.</p>";
+ ask(LBL[a],h,async v=>{const fp=v.file?await upl(v.file):"";await rpc("do_action",{doc_id:cur.doc.id,act:a,pl:{remarks:v.rem,file:fp,code:v.code,reviewer:v.rv,due:v.due}});toast(LBL[a]+": done")})}
+function newDoc(){ask("New submission",'<label>Number (project prefix is added)</label><input name="n" placeholder="CIV-DWG-0100"><label>Title</label><input name="t"><label>Discipline</label><select name="d"><option>Civil</option><option>Electrical</option><option>Mechanical</option></select>'+F.file+F.rem,
+ async v=>{const fp=v.file?await upl(v.file):"";await rpc("create_doc",{pj:proj,n:v.n,t:v.t,dis:v.d,f:fp,rem:v.rem});toast("Submitted")})}
+const ROLES={AD:"System Administrator",DC:"Document Controller",EM:"Engineering Manager",EN:"Engineer / Reviewer",PM:"Project Manager",DEC:"DEC (contractor)",CL:"Client / PMC"};
+function admView(){if(!adm)return"<p>Loading...</p>";const mm=Object.fromEntries(adm.mail.map(m=>[m.project,m]));
+ return`<div class="panel"><h3>Users and project access</h3><p><small>Create the login first in Supabase > Authentication > Users. New logins appear here as Not set up.</small></p><div class="sc"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Projects</th><th>Status</th><th></th></tr></thead><tbody>${adm.users.map((u,i)=>`<tr style="cursor:default"><td>${esc(u.email)}</td><td>${esc(u.name||"-")}</td><td>${u.role?ROLES[u.role]:"-"}</td><td>${esc((u.projects||[]).join(", ")||"-")}</td><td>${u.role?(u.active?pill("Active"):pill("CANCELLED")):'<span class="pill w">Not set up</span>'}</td><td><button class="g" data-eu="${i}">${u.role?"Edit":"Set up"}</button></td></tr>`).join("")}</tbody></table></div></div>
+ <div class="panel"><h3>Projects and mail settings</h3><div class="row"><button id="ap">Add project</button></div><div class="sc"><table><thead><tr><th>Project</th><th>Sender</th><th>Reply-to</th><th>Extra CC (internal)</th><th>Extra CC (outside)</th><th>Mail</th><th></th></tr></thead><tbody>${adm.projects.map(p=>{const m=mm[p.code]||{};return`<tr style="cursor:default"><td>${esc(p.code)} ${esc(p.name)}</td><td>${esc(m.from_email||"default")}</td><td>${esc(m.reply_to||"-")}</td><td>${esc((m.cc_stspl||[]).join(", ")||"-")}</td><td>${esc((m.cc_external||[]).join(", ")||"-")}</td><td>${m.enabled===false?"Off":"On"}</td><td><button class="g" data-em="${esc(p.code)}">Edit</button></td></tr>`}).join("")||"<tr><td colspan=7>No projects yet. Add the first one.</td></tr>"}</tbody></table></div></div>`}
+function editUser(u){const rs=Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${u.role===k?"selected":""}>${v}</option>`).join("");
+ ask((u.role?"Edit ":"Set up ")+esc(u.email),`<label>Full name</label><input name="nm" value="${esc(u.name||"")}"><label>Role</label><select name="rl">${rs}</select><label>Status</label><select name="act"><option value="1">Active</option><option value="0" ${u.role&&!u.active?"selected":""}>Deactivated (cannot sign in)</option></select><label>Project access</label>${adm.projects.map(p=>`<div><label style="display:inline"><input type="checkbox" name="p_${esc(p.code)}" style="width:auto" ${(u.projects||[]).includes(p.code)?"checked":""}> ${esc(p.code)} ${esc(p.name)}</label></div>`).join("")||"<small>Add a project first.</small>"}`,
+ async v=>{await rpc("admin_save_user",{uid:u.id,nm:v.nm,rl:v.rl,act:v.act==="1",projs:adm.projects.filter(p=>v["p_"+p.code]).map(p=>p.code)});toast("User saved")})}
+function addProject(){ask("Add project",'<label>Project code (capitals, e.g. PRJ3)</label><input name="c"><label>Project name</label><input name="n">',async v=>{await rpc("admin_add_project",{c:v.c.toUpperCase(),n:v.n});toast("Project added")})}
+function editMail(code){const m=adm.mail.find(x=>x.project===code)||{};const L=a=>(a||[]).join(", "),S=s=>s.split(",").map(x=>x.trim()).filter(Boolean);
+ ask("Mail settings "+esc(code),`<label>Sender name</label><input name="fn" value="${esc(m.from_name||"")}"><label>Sender email (domain must be verified in Resend; blank uses the default)</label><input name="fe" value="${esc(m.from_email||"")}"><label>Reply-to email</label><input name="rt" value="${esc(m.reply_to||"")}"><label>Extra CC, internal (comma separated, copied on every event)</label><input name="cs" value="${esc(L(m.cc_stspl))}"><label>Extra CC, outside (comma separated, copied only on issue and client events)</label><input name="ce" value="${esc(L(m.cc_external))}"><label>Mail</label><select name="en"><option value="1">On</option><option value="0" ${m.enabled===false?"selected":""}>Off</option></select>`,
+ async v=>{await rpc("admin_save_mail",{pj:code,fn:v.fn,fe:v.fe,rt:v.rt,cs:S(v.cs),ce:S(v.ce),en:v.en==="1"});toast("Mail settings saved")})}
+function cmBtns(c,r){const mgr=["DC","EM"].includes(r),b=[],open=!["CLOSED","SUPERSEDED"].includes(c.status);
+ if(mgr&&c.visibility==="INTERNAL"&&open)b.push(["release","Release"],["supersede","Supersede"]);
+ if(mgr&&c.visibility==="RELEASED"&&open){b.push(["close","Close"]);if(c.status==="RESPONDED")b.push(["reject","Reject"]);b.push(["supersede","Supersede"])}
+ if(r==="DEC"&&["OPEN","REJECTED"].includes(c.status))b.push(["respond","Respond"]);
+ return b.map(([k,l])=>`<button class="g" data-c="${k}:${c.id}">${l}</button>`).join(" ")}
+function cmView(){const r=me.role;return`<div class="panel"><h3>Comments</h3>${["DC","EM","EN"].includes(r)?'<div class="row"><button class="g" id="ac">Add internal comment</button></div>':""}<div class="sc"><table><thead><tr><th>Ref</th><th>From</th><th>Comment</th><th>Status</th><th>Response</th><th></th></tr></thead><tbody>${cm.map(c=>`<tr style="cursor:default"><td>${esc(c.ref)}</td><td>${esc(c.source)}${c.visibility==="INTERNAL"?" (internal)":""}</td><td style="white-space:normal">${esc(c.text)}</td><td>${pill(c.status)}</td><td style="white-space:normal">${esc(c.response||"-")}</td><td>${cmBtns(c,r)}</td></tr>`).join("")||"<tr><td colspan=6>No comments yet. They appear when a review returns the document.</td></tr>"}</tbody></table></div></div>`}
+async function cmAct(k,id){const one=(fn,a)=>async()=>{await rpc(fn,a);toast("Done")};
+ if(k==="release")return ask("Release comment","<p>The contractor (DEC) will see this comment.</p>",one("release_comment",{cid:id}));
+ if(k==="respond")return ask("Respond to comment",'<label>Response (required)</label><textarea name="rem" rows="3"></textarea>',async v=>{await rpc("respond_comment",{cid:id,txt:v.rem});toast("Response sent")});
+ ask(k==="close"?"Close comment":k==="reject"?"Reject response":"Supersede comment","<p>Confirm this action.</p>",one("review_comment",{cid:id,verdict:k}))}
+function trnView(){return`<div class="sc"><table><thead><tr><th>Number</th><th>Document</th><th>Title</th><th>Client rev</th><th>Issued</th><th>Purpose</th><th></th></tr></thead><tbody>${trn.map((t,i)=>`<tr style="cursor:default"><td>${esc(t.number)}</td><td>${esc(t.doc)}</td><td>${esc(t.title)}</td><td>${t.crev}</td><td>${new Date(t.at).toLocaleString()}</td><td>${esc(t.purpose)}</td><td><button class="g" data-cv="${i}">Cover sheet</button> ${t.file?`<a href="#" data-f="${esc(t.file)}">Download ${esc(t.file_name)}</a>`:""}</td></tr>`).join("")||"<tr><td colspan=7>No transmittals yet. One is created each time a document is issued to the client.</td></tr>"}</tbody></table></div>`}
+function coverSheet(t){const w=window.open("","_blank");if(!w)return toast("Allow pop-ups to print the cover sheet");w.document.write(`<title>${esc(t.number)}</title><body style="font-family:sans-serif;max-width:640px;margin:40px auto"><h2>ZETWERK - Transmittal ${esc(t.number)}</h2><table border="1" cellpadding="8" style="border-collapse:collapse;width:100%"><tr><td>Project</td><td>${esc(proj)}</td></tr><tr><td>Document</td><td>${esc(t.doc)} - ${esc(t.title)}</td></tr><tr><td>Client revision</td><td>${t.crev}</td></tr><tr><td>Issued</td><td>${new Date(t.at).toLocaleString()}</td></tr><tr><td>Purpose</td><td>${esc(t.purpose)}</td></tr><tr><td>Issued by</td><td>${esc(t.by)}</td></tr></table><p><button onclick="print()">Print</button></p></body>`);w.document.close()}
+function render(){const A=$("#app");
+ if(!me){A.innerHTML=`<div class="login panel"><h2>Document Control Portal</h2><label>Email</label><input id="u" type="email" autocomplete="username"><label>Password</label><input id="p" type="password" autocomplete="current-password"><div class="err" id="le">${esc(msg)}</div><div class="row"><button id="si">Sign in</button></div></div>`;
+  $("#si").onclick=async()=>{const{error}=await sb.auth.signInWithPassword({email:$("#u").value.trim(),password:$("#p").value});if(error){$("#le").textContent="Email or password is incorrect.";return}msg="";await enter()};return}
+ let body;
+ if(sel&&cur){const d=cur.doc;body=`<button class="g" id="bk">Back to register</button><div class="panel"><h3>${esc(d.num)} - ${esc(d.title)}</h3><div class="meta"><div><span>Status</span>${pill(d.status)}</div>${d.rev?`<div><span>Working revision / cycle</span>${esc(d.rev)} / ${d.cycle}</div>`:""}<div><span>Client revision</span>${d.crev??"Not issued"}</div>${INT()?`<div><span>Ball in court</span>${esc(d.ball)}</div><div><span>Reviewer</span>${esc(d.reviewer||"Unassigned")}</div><div><span>Review due</span>${esc(d.due||"-")}</div>`:""}</div>
+  <div class="row">${cur.actions.map(a=>`<button data-a="${a}">${LBL[a]}</button>`).join("")||"<small>No actions available for your role in this status.</small>"}</div></div>
+  ${cmView()}<div class="panel"><h3>History</h3>${cur.history.map(e=>`<div class="ev ${e.internal?"int":""}"><b>${esc(e.ev)}</b>${e.internal?" (internal)":""}<br><small>${new Date(e.at).toLocaleString()} ${esc(e.actor)}</small>${e.remarks?`<div>${esc(e.remarks)}</div>`:""}${e.file?`<div><a href="#" data-f="${esc(e.file)}">Download ${esc(e.file_name)}</a></div>`:""}</div>`).join("")}</div>`}
+ else{const rows=docs.filter(d=>(!q||(d.num+d.title).toLowerCase().includes(q.toLowerCase()))&&(!fs||d.status===fs)),open=docs.filter(d=>!["CLOSED","CANCELLED","APPROVED","Closed","Cancelled","Approved"].includes(d.status));
+  const kp=INT()?`<div class="kpis"><div class="k"><b>${docs.length}</b><span>Documents</span></div><div class="k"><b>${open.length}</b><span>Open</span></div><div class="k"><b>${docs.filter(d=>d.ball==="DEC").length}</b><span>With DEC</span></div><div class="k"><b>${docs.filter(d=>d.due&&d.due<new Date().toISOString().slice(0,10)&&open.includes(d)).length}</b><span>Overdue</span></div></div>`:"";
+  const tabs=`<div class="tabs"><button data-t="reg" class="${tab==="reg"?"on":""}">Register</button><button data-t="trn" class="${tab==="trn"?"on":""}">Transmittals</button>${["DC","EM","PM","AD"].includes(me.role)?`<button data-t="aud" class="${tab==="aud"?"on":""}">Audit trail</button>`:""}${me.role==="AD"?`<button data-t="adm" class="${tab==="adm"?"on":""}">Admin</button>`:""}</div>`;
+  body=tab==="adm"?tabs+admView():tab==="trn"?tabs+trnView():tab==="aud"?tabs+`<div class="sc"><table><thead><tr><th>Time</th><th>Actor</th><th>Document</th><th>Event</th></tr></thead><tbody>${audit.map(e=>`<tr><td>${new Date(e.at).toLocaleString()}</td><td>${esc(e.actor)} (${e.role})</td><td>${esc(e.doc)}</td><td>${esc(e.ev)}</td></tr>`).join("")||"<tr><td colspan=4>No events yet.</td></tr>"}</tbody></table></div>`
+  :kp+tabs+`<div class="bar"><input id="q" placeholder="Search number or title" value="${esc(q)}"><select id="fs"><option value="">All statuses</option>${[...new Set(docs.map(d=>d.status))].map(s=>`<option ${s===fs?"selected":""}>${esc(s)}</option>`).join("")}</select>${["DEC","DC"].includes(me.role)?'<button id="nd">New submission</button>':""}</div>
+  <div class="sc"><table><thead><tr><th>Number</th><th>Title</th><th>Discipline</th><th>Status</th>${me.role!=="CL"?"<th>Rev</th><th>Cycle</th>":""}<th>Client rev</th>${INT()?"<th>Ball in court</th>":""}</tr></thead><tbody>${rows.map(d=>`<tr tabindex="0" data-id="${d.id}"><td>${esc(d.num)}</td><td>${esc(d.title)}</td><td>${esc(d.discipline)}</td><td>${pill(d.status)}</td>${me.role!=="CL"?`<td>${esc(d.rev)}</td><td>${d.cycle}</td>`:""}<td>${d.crev??"-"}</td>${INT()?`<td>${esc(d.ball)}</td>`:""}</tr>`).join("")||`<tr><td colspan=7>${me.role==="CL"?"Nothing has been issued to you yet.":"No documents yet. Add a submission to start."}</td></tr>`}</tbody></table></div>`}
+ A.innerHTML=`<header><b>ZETWERK</b><select id="pj" aria-label="Project">${me.projects.map(p=>`<option value="${p.code}" ${p.code===proj?"selected":""}>${p.code} ${esc(p.name)}</option>`).join("")}</select><span class="sp"></span><span>${esc(me.name)} (${me.role})</span><button class="g" id="so">Sign out</button></header><main>${body}</main>`;
+ $("#so").onclick=async()=>{await sb.auth.signOut();me=null;sel=cur=null;render()};
+ $("#pj").onchange=e=>{proj=e.target.value;sel=cur=null;refresh()};
+ A.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tab=b.dataset.t;refresh()});
+ A.querySelectorAll("tr[data-id]").forEach(r=>{const o=()=>{sel=+r.dataset.id;refresh()};r.onclick=o;r.onkeydown=e=>e.key==="Enter"&&o()});
+ A.querySelectorAll("[data-f]").forEach(a=>a.onclick=async ev=>{ev.preventDefault();const{data,error}=await sb.storage.from("docs").createSignedUrl(a.dataset.f,60,{download:true});if(error)return toast("Download not allowed");window.open(data.signedUrl)});
+ A.querySelectorAll("[data-eu]").forEach(b=>b.onclick=()=>editUser(adm.users[+b.dataset.eu]));A.querySelectorAll("[data-em]").forEach(b=>b.onclick=()=>editMail(b.dataset.em));const ap=$("#ap");if(ap)ap.onclick=addProject;
+ A.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const[k,id]=b.dataset.c.split(":");cmAct(k,+id)});const ac=$("#ac");if(ac)ac.onclick=()=>ask("Add internal comment",'<label>Comment (required)</label><textarea name="rem" rows="3"></textarea>',async v=>{await rpc("add_comment",{did:cur.doc.id,txt:v.rem});toast("Comment added")});A.querySelectorAll("[data-cv]").forEach(b=>b.onclick=()=>coverSheet(trn[+b.dataset.cv]));
+ const bk=$("#bk");if(bk)bk.onclick=()=>{sel=cur=null;refresh()};
+ A.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a));
+ const qi=$("#q");if(qi)qi.oninput=e=>{q=e.target.value;const p=e.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)};
+ const fi=$("#fs");if(fi)fi.onchange=e=>{fs=e.target.value;render()};
+ const nd=$("#nd");if(nd)nd.onclick=newDoc}
+boot();
+</script></body></html>
